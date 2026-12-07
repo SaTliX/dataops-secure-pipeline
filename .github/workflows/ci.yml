@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Microsoft's public Azurite development key: it only opens the emulator started below.
+  AZURITE_CONNECTION: "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://{host}:10000/devstoreaccount1;"
+
+jobs:
+  checks:
+    name: Lint, SAST, secrets and tests (with Azurite and dbt)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start Azurite
+        run: |
+          docker run -d --name azurite -p 127.0.0.1:10000:10000 mcr.microsoft.com/azure-storage/azurite:3.35.0             azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Ruff
+        run: ruff check .
+      - name: Bandit
+        run: bandit -r pipeline airflow
+      - name: Project secret scan
+        run: python -m pipeline.secrets_scan
+      - name: Pytest (unit and end to end)
+        run: |
+          export AZURE_STORAGE_CONNECTION_STRING="${AZURITE_CONNECTION/\{host\}/127.0.0.1}"
+          pytest -v -rs
+
+  airflow:
+    name: Airflow DAG run in the project image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Airflow image
+        run: docker build -f airflow/Dockerfile -t dataops-airflow:ci .
+      - name: Start Azurite
+        run: |
+          docker network create ci
+          docker run -d --name azurite --network ci mcr.microsoft.com/azure-storage/azurite:3.35.0 \
+            azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+      - name: Upload the sample files to the raw zone
+        run: |
+          docker run --rm --network ci -u "$(id -u):0" -v "$PWD:/opt/airflow/project" -w /opt/airflow/project \
+            -e AZURE_STORAGE_CONNECTION_STRING="${AZURITE_CONNECTION/\{host\}/azurite}" \
+            --entrypoint /bin/bash dataops-airflow:ci \
+            -c '/opt/pipeline-venv/bin/python -m pipeline.ingest data/samples/*.json --source demo'
+      - name: airflow dags test dataops_pipeline
+        run: |
+          docker run --rm --network ci -u "$(id -u):0" -v "$PWD:/opt/airflow/project" \
+            -e AZURE_STORAGE_CONNECTION_STRING="${AZURITE_CONNECTION/\{host\}/azurite}" \
+            -e AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/project/airflow/dags \
+            -e AIRFLOW__CORE__LOAD_EXAMPLES=false \
+            --entrypoint /bin/bash dataops-airflow:ci \
+            -c 'airflow db migrate >/dev/null && airflow dags test dataops_pipeline' | tee dag-run.log
+      - name: Every task succeeded and the quality gate passed
+        run: |
+          python3 - <<'EOF'
+          import json, pathlib
+          report = json.loads(pathlib.Path("reports/quality_report.json").read_text())
+          print(json.dumps(report, indent=2))
+          assert report["status"] == "PASS", "quality gate did not pass"
+          EOF
+          ! grep -E "state=(failed|upstream_failed)" dag-run.log
+
+  secrets:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,18 @@
+version: 2
+
+sources:
+  - name: staging
+    schema: main
+    description: Tables written by pipeline/load.py.
+    tables:
+      - name: stg_blob_files
+        description: One row per valid raw file, upserted on content change.
+        columns:
+          - name: source_file
+            data_tests: [unique, not_null]
+          - name: message
+            data_tests: [not_null]
+          - name: content_sha256
+            data_tests: [not_null]
+      - name: quarantine_blob_files
+        description: Raw files rejected by the record contract, with the reason.

@@ -1,0 +1,4 @@
+# Pipeline runtime (also installed in the Airflow image, in its own venv)
+azure-storage-blob==12.31.1
+dbt-core==1.10.23
+dbt-sqlite==1.10.0

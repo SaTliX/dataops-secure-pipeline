@@ -1,0 +1,8 @@
+# Default gitleaks rules, plus one documented exception: Microsoft's public
+# development key for the local Azurite emulator (it only opens the emulator).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Azurite well-known development key"
+regexes = ['''Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==''']

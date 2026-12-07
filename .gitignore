@@ -1,0 +1,16 @@
+.env
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+database/
+reports/
+logs/
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+azurite-data/
+*.db
+*.log
+dbt/.user.yml

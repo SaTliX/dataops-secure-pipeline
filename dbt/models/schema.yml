@@ -1,0 +1,10 @@
+version: 2
+
+models:
+  - name: analytics_messages
+    description: Messages ready for analysis, one row per raw file.
+    columns:
+      - name: source_file
+        data_tests: [unique, not_null]
+      - name: message
+        data_tests: [not_null]
