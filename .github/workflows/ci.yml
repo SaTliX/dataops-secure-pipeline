@@ -62,8 +62,9 @@ jobs:
             -e AZURE_STORAGE_CONNECTION_STRING="${AZURITE_CONNECTION/\{host\}/azurite}" \
             -e AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/project/airflow/dags \
             -e AIRFLOW__CORE__LOAD_EXAMPLES=false \
-            --entrypoint /bin/bash dataops-airflow:ci \
-            -c 'airflow db migrate >/dev/null && airflow dags test dataops_pipeline' | tee dag-run.log
+            dataops-airflow:ci \
+            bash -c 'set -o pipefail; airflow db migrate >/dev/null && airflow dags test dataops_pipeline' 2>&1 | tee dag-run.log
+          exit "${PIPESTATUS[0]}"
       - name: Every task succeeded and the quality gate passed
         run: |
           python3 - <<'EOF'
